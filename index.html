@@ -3,6 +3,11 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+<meta name="apple-mobile-web-app-title" content="Brine &amp; Thunder" />
+<meta name="theme-color" content="#0b1622" />
 <title>Brine &amp; Thunder — Pirate Sailing Simulator</title>
 <style>
   * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -149,6 +154,8 @@
     body.touchmode #tCam { left: calc(50% - 274px) !important; }
     body.touchmode #tPause { left: calc(50% + 236px) !important; }
     body.touchmode #bottomBar { width: 400px; }
+    body.touchmode #windRose { transform: scale(0.75); top: 196px; left: 12px; }
+    body.touchmode #minimap { transform: scale(0.85); top: 104px; right: 12px; }
   }
 </style>
 </head>
@@ -2817,6 +2824,10 @@ class AudioEngine {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
     const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
     const ctx = this.ctx = new AC();
+    // iOS suspends or 'interrupts' audio after backgrounding: resume on the next touch.
+    const unlock = () => { if (ctx.state !== 'running') ctx.resume(); };
+    document.addEventListener('pointerdown', unlock, true);
+    document.addEventListener('touchend', unlock, true);
     this.master = ctx.createGain(); this.master.gain.value = this.muted ? 0 : 0.85;
     const comp = ctx.createDynamicsCompressor(); comp.threshold.value = -16; comp.ratio.value = 4; comp.attack.value = 0.005; comp.release.value = 0.25;
     this.master.connect(comp).connect(ctx.destination);
@@ -2965,7 +2976,8 @@ class Input {
 
 class TouchControls {
   constructor(game) {
-    const isTouch = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window;
+    // iPadOS reports itself as a Mac, so also check for multi-touch points.
+    const isTouch = window.matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window || navigator.maxTouchPoints > 1;
     this.enabled = isTouch;
     if (!isTouch) return;
     document.body.classList.add('touchmode');
@@ -3162,7 +3174,9 @@ class UI {
 class Game {
   constructor() {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    // Touch tablets have very dense screens: render a little lower to hold frame rate.
+    const touchDevice = navigator.maxTouchPoints > 1 || window.matchMedia('(pointer: coarse)').matches;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, touchDevice ? 1.25 : 1.5));
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.shadowMap.enabled = true; this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -3211,7 +3225,7 @@ class Game {
     this.audio.init();
     this.state = 'playing'; this.ui.show(null); this.touch.show(true);
     this.cameraCtl.yawOff = 0; this.cameraCtl.pitch = 0.22;
-    this.ui.message('Raise sail with W — mind the wind!', 4);
+    this.ui.message(this.touch.enabled ? 'Raise sail with ▲ Sail — mind the wind!' : 'Raise sail with W — mind the wind!', 4);
   }
   pause() { if (this.state !== 'playing') return; this.state = 'paused'; this.ui.show('pauseScreen'); this.touch.show(false); this.audio.suspend(); }
   resume() { if (this.state !== 'paused') return; this.state = 'playing'; this.ui.show(null); this.touch.show(true); this.audio.resume(); this.last = performance.now(); }
